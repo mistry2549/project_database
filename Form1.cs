@@ -245,6 +245,20 @@ namespace event_management_app
             btnRefresh.FlatAppearance.BorderSize = 0;
             pnlAdminOverview.Controls.Add(btnRefresh);
 
+            Button btnEditEvent = new Button()
+            {
+                Text = "✏️ Edit Event Details",
+                Size = new Size(200, 40),
+                BackColor = Color.FromArgb(255, 193, 7), // สีเหลืองทอง
+                ForeColor = Color.Black,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnEditEvent.FlatAppearance.BorderSize = 0;
+            pnlAdminOverview.Controls.Add(btnEditEvent);
+
             dgvPending = CreateStyledDataGrid();
             dgvPending.Location = new Point(40, 150);
             pnlAdminOverview.Controls.Add(dgvPending);
@@ -291,10 +305,94 @@ namespace event_management_app
 
             pnlAdminOverview.Resize += (s, e) => {
                 btnRefresh.Location = new Point(pnlAdminOverview.Width - 220, 90);
+                btnEditEvent.Location = new Point(btnRefresh.Left - btnEditEvent.Width - 10, 90);
                 dgvPending.Width = pnlAdminOverview.Width - 80;
                 dgvPending.Height = pnlAdminOverview.Height - 320;
                 lblActionTitle.Location = new Point(40, dgvPending.Bottom + 20);
                 flpStatusButtons.Location = new Point(40, lblActionTitle.Bottom + 10);
+            };
+            btnEditEvent.Click += (s, e) => {
+                if (currentLoggedInAdminName == "HR") {
+                    MessageBox.Show("Access Denied: ฝ่ายบุคคล (HR) ไม่มีสิทธิ์แก้ไขข้อมูลโปรเจกต์ครับ", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                if (dgvPending.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาคลิกเลือกงานที่ต้องการแก้ไขก่อน", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // 🌟 1. ดึงข้อมูลจากตาราง (อ้างอิงตาม Index ที่เราเพิ่งเพิ่ม Email/Phone เข้าไป)
+                string eventId = dgvPending.SelectedRows[0].Cells[0].Value.ToString();
+                string currentName = dgvPending.SelectedRows[0].Cells[2].Value.ToString();
+                string currentBudget = dgvPending.SelectedRows[0].Cells[4].Value.ToString().Replace(",", ""); 
+                string currentEmail = dgvPending.SelectedRows[0].Cells[6].Value.ToString(); // Index 6 คือ Email
+                string currentPhone = dgvPending.SelectedRows[0].Cells[7].Value.ToString(); // Index 7 คือ Phone
+
+                // 🌟 2. ปรับขนาด Popup ให้ยาวขึ้น (จาก 300 เป็น 450) เพื่อรองรับช่องกรอกใหม่
+                Form popup = new Form() {
+                    Text = $"Edit Event & Client Details (ID: {eventId})",
+                    Size = new Size(400, 450), 
+                    StartPosition = FormStartPosition.CenterParent,
+                    BackColor = bgBase,
+                    FormBorderStyle = FormBorderStyle.FixedDialog,
+                    MaximizeBox = false,
+                    MinimizeBox = false
+                };
+
+                // --- สร้าง UI ใน Popup ---
+                Label lblName = new Label() { Text = "Event Name:", Location = new Point(30, 20), ForeColor = textMuted, AutoSize = true, Font = new Font("Segoe UI", 10) };
+                TextBox txtName = new TextBox() { Text = currentName, Location = new Point(30, 45), Width = 320, Font = new Font("Segoe UI", 12), BackColor = inputBg, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle };
+
+                Label lblBudget = new Label() { Text = "Budget (THB):", Location = new Point(30, 90), ForeColor = textMuted, AutoSize = true, Font = new Font("Segoe UI", 10) };
+                TextBox txtBudget = new TextBox() { Text = currentBudget, Location = new Point(30, 115), Width = 320, Font = new Font("Segoe UI", 12), BackColor = inputBg, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle };
+
+                // 🌟 เพิ่มช่อง Email
+                Label lblEmail = new Label() { Text = "Client Email:", Location = new Point(30, 160), ForeColor = textMuted, AutoSize = true, Font = new Font("Segoe UI", 10) };
+                TextBox txtEmail = new TextBox() { Text = currentEmail, Location = new Point(30, 185), Width = 320, Font = new Font("Segoe UI", 12), BackColor = inputBg, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle };
+
+                // 🌟 เพิ่มช่อง Phone
+                Label lblPhone = new Label() { Text = "Client Phone:", Location = new Point(30, 230), ForeColor = textMuted, AutoSize = true, Font = new Font("Segoe UI", 10) };
+                TextBox txtPhone = new TextBox() { Text = currentPhone, Location = new Point(30, 255), Width = 320, Font = new Font("Segoe UI", 12), BackColor = inputBg, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle };
+
+                Button btnSavePopup = new Button() { Text = "Save All Changes", Location = new Point(30, 330), Size = new Size(320, 50), BackColor = accentBlue, ForeColor = textWhite, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 12, FontStyle.Bold), Cursor = Cursors.Hand };
+                btnSavePopup.FlatAppearance.BorderSize = 0;
+
+                popup.Controls.AddRange(new Control[] { lblName, txtName, lblBudget, txtBudget, lblEmail, txtEmail, lblPhone, txtPhone, btnSavePopup });
+
+                // 🌟 3. คำสั่ง Save ที่อัปเดต 2 ตารางพร้อมกัน
+                btnSavePopup.Click += (sender, args) => {
+                    using (var conn = new MySqlConnection(connectionString)) {
+                        try {
+                            conn.Open();
+                            // ใช้ SQL UPDATE แบบ JOIN เพื่อเปลี่ยนทั้งตาราง events และ clients ในคำสั่งเดียว
+                            string sql = @"UPDATE events e 
+                                        JOIN clients c ON e.client_id = c.client_id 
+                                        SET e.event_name = @n, 
+                                            e.budget = @b, 
+                                            c.email = @email, 
+                                            c.phone = @phone 
+                                        WHERE e.event_id = @id";
+
+                            using(var cmd = new MySqlCommand(sql, conn)) {
+                                cmd.Parameters.AddWithValue("@n", txtName.Text);
+                                cmd.Parameters.AddWithValue("@b", Convert.ToDecimal(txtBudget.Text));
+                                cmd.Parameters.AddWithValue("@email", txtEmail.Text);
+                                cmd.Parameters.AddWithValue("@phone", txtPhone.Text);
+                                cmd.Parameters.AddWithValue("@id", eventId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("อัปเดตข้อมูลอีเวนต์และที่อยู่ติดต่อสำเร็จ!", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            popup.Close();
+                            LoadEventsData(cmbFilterStatus.SelectedItem.ToString());
+                        } catch(Exception ex) {
+                            MessageBox.Show("Error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }
+                    }
+                };
+
+                popup.ShowDialog();
             };
 
             SetupAdminStaffAndVendors();
@@ -342,6 +440,51 @@ namespace event_management_app
             dgvBudget.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Remaining (฿)", FillWeight = 16 });
             pnlAdminBudget.Controls.Add(dgvBudget);
 
+            // --- เพิ่มปุ่ม Add Expense ไว้ในหน้า Budget Summary ---
+            Button btnAddExpPopup = new Button()
+            {
+                Text = "➕ Add Expense",
+                Size = new Size(160, 40),
+                BackColor = successGreen, // สีเขียวให้ดูเป็นปุ่มเพิ่ม
+                ForeColor = textWhite,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnAddExpPopup.FlatAppearance.BorderSize = 0;
+            pnlAdminBudget.Controls.Add(btnAddExpPopup);
+
+            // --- เพิ่มปุ่ม Edit Budget ---
+            Button btnEditBudget = new Button()
+            {
+                Text = "✏️ Edit Budget",
+                Size = new Size(160, 40),
+                BackColor = Color.FromArgb(255, 193, 7), // สีเหลืองทอง
+                ForeColor = Color.Black,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnEditBudget.FlatAppearance.BorderSize = 0;
+            pnlAdminBudget.Controls.Add(btnEditBudget);
+
+            Button btnViewHistory = new Button()
+            {
+                Text = "📜 View History",
+                Size = new Size(160, 40),
+                BackColor = Color.FromArgb(72, 84, 96), // สีเทาเข้มดูเป็นทางการ
+                ForeColor = textWhite,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnViewHistory.FlatAppearance.BorderSize = 0;
+            pnlAdminBudget.Controls.Add(btnViewHistory);
+
+
             Button btnRefreshBudget = new Button()
             {
                 Text = "🔄 Refresh",
@@ -359,12 +502,316 @@ namespace event_management_app
 
             pnlAdminBudget.Resize += (s, e) => {
                 btnRefreshBudget.Location = new Point(pnlAdminBudget.Width - 190, 55);
+                btnAddExpPopup.Location = new Point(btnRefreshBudget.Left - btnAddExpPopup.Width - 10, 55);
+                btnEditBudget.Location = new Point(btnAddExpPopup.Left - btnEditBudget.Width - 10, 55);
+                btnViewHistory.Location = new Point(btnEditBudget.Left - btnViewHistory.Width - 10, 55);
                 dgvBudget.Width = pnlAdminBudget.Width - 80;
                 dgvBudget.Height = pnlAdminBudget.Height - 150;
             };
 
             // เก็บ reference dgvBudget ไว้ใช้ตอน LoadBudgetSummary
             dgvBudget.Name = "dgvBudget";
+
+            btnAddExpPopup.Click += (s, e) => {
+                // 🌟 1. ดักสิทธิ์: เรื่องเงินทองต้อง Main Admin หรือ HR เท่านั้น
+                if (currentLoggedInAdminName != "main_admin" && currentLoggedInAdminName != "finance") {
+                    MessageBox.Show("Access Denied: เฉพาะฝ่ายการเงินเท่านั้นที่บันทึกบิลได้", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                // 🌟 2. สร้างหน้าต่าง Popup
+                Form popup = new Form() {
+                    Text = "บันทึกค่าใช้จ่ายใหม่",
+                    Size = new Size(400, 350),
+                    StartPosition = FormStartPosition.CenterParent,
+                    BackColor = bgBase,
+                    FormBorderStyle = FormBorderStyle.FixedDialog,
+                    MaximizeBox = false, MinimizeBox = false
+                };
+
+                Label lblE = new Label() { Text = "Select Event:", Location = new Point(30, 20), ForeColor = textMuted, AutoSize = true };
+                ComboBox cmbE = new ComboBox() { Location = new Point(30, 45), Width = 320, DropDownStyle = ComboBoxStyle.DropDownList, BackColor = inputBg, ForeColor = textWhite, FlatStyle = FlatStyle.Flat };
+                
+                Label lblD = new Label() { Text = "Description:", Location = new Point(30, 90), ForeColor = textMuted, AutoSize = true };
+                TextBox txtD = new TextBox() { Location = new Point(30, 115), Width = 320, Font = new Font("Segoe UI", 12), BackColor = inputBg, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle };
+
+                Label lblA = new Label() { Text = "Amount (THB):", Location = new Point(30, 160), ForeColor = textMuted, AutoSize = true };
+                NumericUpDown numA = new NumericUpDown() { Location = new Point(30, 185), Width = 320, Maximum = 100000000, DecimalPlaces = 2, BackColor = inputBg, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle };
+
+                Button btnSave = new Button() { Text = "Save Expense", Location = new Point(30, 240), Size = new Size(320, 45), BackColor = accentBlue, ForeColor = textWhite, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 12, FontStyle.Bold) };
+                btnSave.FlatAppearance.BorderSize = 0;
+
+                // โหลดรายชื่อ Event เข้า ComboBox
+                using (var conn = new MySqlConnection(connectionString)) {
+                    try {
+                        conn.Open();
+                        using (var cmd = new MySqlCommand("SELECT event_id, event_name FROM v_active_events", conn))
+                        using (var r = cmd.ExecuteReader())
+                            while (r.Read()) cmbE.Items.Add($"{r["event_id"]} — {r["event_name"]}");
+                    } catch { }
+                }
+
+                popup.Controls.AddRange(new Control[] { lblE, cmbE, lblD, txtD, lblA, numA, btnSave });
+
+                // 🌟 3. บันทึกลง Database
+                btnSave.Click += (sender, args) => {
+                    if (cmbE.SelectedItem == null || string.IsNullOrWhiteSpace(txtD.Text) || numA.Value <= 0) return;
+                    int evId = int.Parse(cmbE.SelectedItem.ToString().Split('—')[0].Trim());
+
+                    using (var conn = new MySqlConnection(connectionString)) {
+                        try {
+                            conn.Open();
+                            using (var cmd = new MySqlCommand(@"INSERT INTO event_expenses (event_id, expense_details, amount, expense_date) 
+                                VALUES (@e, @d, @a, @date)", conn)) {
+                                cmd.Parameters.AddWithValue("@e", evId);
+                                cmd.Parameters.AddWithValue("@d", txtD.Text); // ข้อมูลจากช่อง Description ใน UI จะวิ่งเข้า expense_details
+                                cmd.Parameters.AddWithValue("@a", numA.Value);
+                                cmd.Parameters.AddWithValue("@date", DateTime.Now.ToString("yyyy-MM-dd")); // ใส่ค่าวันที่ปัจจุบันไปด้วย
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("บันทึกค่าใช้จ่ายสำเร็จ!", "Success");
+                            popup.Close();
+                            LoadBudgetSummary(); // รีเฟรชตารางหน้า Budget ทันที!
+                        } catch (Exception ex) { MessageBox.Show("Error: " + ex.Message); }
+                    }
+                };
+
+                popup.ShowDialog();
+            };
+
+            btnEditBudget.Click += (s, e) => {
+                if (currentLoggedInAdminName != "main_admin" && currentLoggedInAdminName != "finance") {
+                    MessageBox.Show("Access Denied: เฉพาะฝ่ายการเงินเท่านั้นที่บันทึกบิลได้", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                if (dgvBudget.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาเลือกรายการที่ต้องการแก้ไขก่อน", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                string eventId = dgvBudget.SelectedRows[0].Cells[0].Value.ToString();
+                string eventName = dgvBudget.SelectedRows[0].Cells[1].Value.ToString();
+                string currentBudget = dgvBudget.SelectedRows[0].Cells[4].Value.ToString().Replace(",", "");
+
+                Form popup = new Form() {
+                    Text = $"Edit Budget - ID: {eventId}", Size = new Size(400, 250),
+                    StartPosition = FormStartPosition.CenterParent, BackColor = bgBase,
+                    FormBorderStyle = FormBorderStyle.FixedDialog, MaximizeBox = false, MinimizeBox = false
+                };
+
+                Label lblN = new Label() { Text = "Event Name:", Location = new Point(30, 20), ForeColor = textMuted, AutoSize = true };
+                TextBox txtN = new TextBox() { Text = eventName, Location = new Point(30, 45), Width = 320, ReadOnly = true, BackColor = bgCard, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle };
+
+                Label lblB = new Label() { Text = "New Budget Amount (THB):", Location = new Point(30, 90), ForeColor = textMuted, AutoSize = true };
+                
+                // ✅ ปรับลำดับการตั้งค่า Maximum ก่อน Value เพื่อป้องกัน Error
+                NumericUpDown numB = new NumericUpDown() { 
+                    Location = new Point(30, 115), 
+                    Width = 320, 
+                    Maximum = 100000000, 
+                    DecimalPlaces = 2, 
+                    ThousandsSeparator = true,
+                    BackColor = inputBg, 
+                    ForeColor = textWhite, 
+                    BorderStyle = BorderStyle.FixedSingle 
+                };
+                numB.Value = Convert.ToDecimal(currentBudget); 
+
+                Button btnSave = new Button() { Text = "Update Budget", Location = new Point(30, 170), Size = new Size(320, 45), BackColor = accentBlue, ForeColor = textWhite, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 12, FontStyle.Bold) };
+                btnSave.FlatAppearance.BorderSize = 0;
+
+                popup.Controls.AddRange(new Control[] { lblN, txtN, lblB, numB, btnSave });
+
+                btnSave.Click += (sender, args) => {
+                    using (var conn = new MySqlConnection(connectionString)) {
+                        try {
+                            conn.Open();
+                            string sql = "UPDATE events SET budget = @b WHERE event_id = @id";
+                            using (var cmd = new MySqlCommand(sql, conn)) {
+                                cmd.Parameters.AddWithValue("@b", numB.Value);
+                                cmd.Parameters.AddWithValue("@id", eventId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("อัปเดตงบประมาณสำเร็จ!", "Success");
+                            popup.Close();
+                            LoadBudgetSummary(); 
+                        } catch (Exception ex) { MessageBox.Show("Error: " + ex.Message); }
+                    }
+                };
+                popup.ShowDialog();
+            };
+
+            btnViewHistory.Click += (s, e) => {
+                if (dgvBudget.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาเลือกงานที่ต้องการดูประวัติก่อนครับ", "แจ้งเตือน");
+                    return;
+                }
+
+                string eventId = dgvBudget.SelectedRows[0].Cells[0].Value.ToString();
+                string eventName = dgvBudget.SelectedRows[0].Cells[1].Value.ToString();
+
+                // --- สร้างหน้าต่าง Popup ประวัติ ---
+                Form historyPopup = new Form() {
+                    Text = $"Expense History: {eventName}",
+                    Size = new Size(700, 550),
+                    StartPosition = FormStartPosition.CenterParent,
+                    BackColor = bgBase,
+                    FormBorderStyle = FormBorderStyle.FixedDialog
+                };
+
+                DataGridView dgvH = CreateStyledDataGrid();
+                dgvH.Dock = DockStyle.Top;
+                dgvH.Height = 380;
+                dgvH.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "ID", FillWeight = 10 });
+                dgvH.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Date", FillWeight = 20 });
+                dgvH.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Details", FillWeight = 45 });
+                dgvH.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Amount (฿)", FillWeight = 25 });
+                historyPopup.Controls.Add(dgvH);
+
+                Panel pnlActions = new Panel() { Dock = DockStyle.Bottom, Height = 70, Padding = new Padding(10) };
+                historyPopup.Controls.Add(pnlActions);
+
+                Button btnEditBill = new Button() { 
+                    Text = "✏️ Edit Bill", Dock = DockStyle.Left, Width = 330,
+                    BackColor = Color.FromArgb(255, 193, 7), ForeColor = Color.Black,
+                    FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 12, FontStyle.Bold), Cursor = Cursors.Hand
+                };
+                
+                Button btnDelBill = new Button() { 
+                    Text = "🗑️ Delete Bill", Dock = DockStyle.Right, Width = 330,
+                    BackColor = Color.FromArgb(220, 53, 69), ForeColor = textWhite,
+                    FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 12, FontStyle.Bold), Cursor = Cursors.Hand
+                };
+                
+                pnlActions.Controls.Add(btnEditBill);
+                pnlActions.Controls.Add(btnDelBill);
+
+                // --- ฟังก์ชันโหลดข้อมูลบิลภายใน Popup ---
+                Action LoadBills = () => {
+                    dgvH.Rows.Clear();
+                    using (var conn = new MySqlConnection(connectionString)) {
+                        try {
+                            conn.Open();
+                            string sql = "SELECT expense_id, DATE_FORMAT(expense_date, '%d/%m/%Y'), expense_details, amount FROM event_expenses WHERE event_id = @id ORDER BY expense_id DESC";
+                            using (var cmd = new MySqlCommand(sql, conn)) {
+                                cmd.Parameters.AddWithValue("@id", eventId);
+                                using (var r = cmd.ExecuteReader())
+                                    while (r.Read()) dgvH.Rows.Add(r[0], r[1], r[2], Convert.ToDecimal(r[3]).ToString("N2"));
+                            }
+                        } catch (Exception ex) { MessageBox.Show(ex.Message); }
+                    }
+                };
+
+                // --- [Logic: แก้ไขบิล] ---
+                // --- [Logic: แก้ไขบิลรายใบ] ---
+                btnEditBill.Click += (sender, args) => {
+                    if (dgvH.SelectedRows.Count == 0) return;
+
+                    // 1. ตรวจสอบสิทธิ์ (RBAC) - ใช้ ToLower().Trim() เพื่อความแม่นยำ
+                    string role = currentLoggedInAdminName.ToLower().Trim();
+                    if (role != "main_admin" && role != "finance") {
+                        MessageBox.Show("Access Denied: เฉพาะ Main Admin และ Finance เท่านั้นที่มีสิทธิ์แก้ไขครับ", 
+                            "ไม่อนุญาต", MessageBoxButtons.OK, MessageBoxIcon.Stop);
+                        return;
+                    }
+
+                    // 2. ดึงข้อมูลเดิมจากแถวที่เลือกใน Popup ประวัติ
+                    string expId = dgvH.SelectedRows[0].Cells[0].Value.ToString();
+                    string oldDetails = dgvH.SelectedRows[0].Cells[2].Value.ToString();
+                    // ลบคอมม่าออกเพื่อให้ NumericUpDown อ่านค่าได้
+                    string oldAmount = dgvH.SelectedRows[0].Cells[3].Value.ToString().Replace(",", "");
+
+                    // 3. สร้าง Popup สำหรับกรอกข้อมูลใหม่
+                    Form editPopup = new Form() { 
+                        Text = $"แก้ไขบิล ID: {expId}", 
+                        Size = new Size(380, 320), 
+                        StartPosition = FormStartPosition.CenterParent, 
+                        BackColor = bgBase,
+                        FormBorderStyle = FormBorderStyle.FixedDialog,
+                        MaximizeBox = false
+                    };
+
+                    Label lblD = new Label() { Text = "รายละเอียดค่าใช้จ่าย:", Location = new Point(30, 20), ForeColor = textMuted, AutoSize = true, Font = new Font("Segoe UI", 10) };
+                    TextBox txtD = new TextBox() { Text = oldDetails, Location = new Point(30, 45), Width = 300, BackColor = inputBg, ForeColor = textWhite, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 11) };
+
+                    Label lblA = new Label() { Text = "จำนวนเงินใหม่ (฿):", Location = new Point(30, 100), ForeColor = textMuted, AutoSize = true, Font = new Font("Segoe UI", 10) };
+                    NumericUpDown numA = new NumericUpDown() { 
+                        Location = new Point(30, 125), Width = 300, 
+                        Maximum = 10000000, DecimalPlaces = 2, ThousandsSeparator = true,
+                        BackColor = inputBg, ForeColor = textWhite, Font = new Font("Segoe UI", 11)
+                    };
+                    numA.Value = Convert.ToDecimal(oldAmount);
+
+                    Button btnUpdate = new Button() { 
+                        Text = "ยืนยันการแก้ไข", 
+                        Location = new Point(30, 200), Size = new Size(300, 50), 
+                        BackColor = accentBlue, ForeColor = textWhite, 
+                        FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                        Cursor = Cursors.Hand
+                    };
+                    btnUpdate.FlatAppearance.BorderSize = 0;
+
+                    editPopup.Controls.AddRange(new Control[] { lblD, txtD, lblA, numA, btnUpdate });
+
+                    // 4. คำสั่ง Update ลง Database
+                    btnUpdate.Click += (s2, e2) => {
+                        using (var conn = new MySqlConnection(connectionString)) {
+                            try {
+                                conn.Open();
+                                // 🌟 ใช้ชื่อคอลัมน์ expense_details ตามรูปใน MySQL Workbench ของคุณ
+                                string sql = "UPDATE event_expenses SET expense_details = @details, amount = @amt WHERE expense_id = @id";
+                                using (var cmd = new MySqlCommand(sql, conn)) {
+                                    cmd.Parameters.AddWithValue("@details", txtD.Text);
+                                    cmd.Parameters.AddWithValue("@amt", numA.Value);
+                                    cmd.Parameters.AddWithValue("@id", expId);
+                                    cmd.ExecuteNonQuery();
+                                }
+                                
+                                editPopup.Close();
+                                LoadBills();            // รีเฟรชตารางใน Popup ประวัติให้เห็นค่าใหม่
+                                LoadBudgetSummary();     // รีเฟรชหน้าสรุปงบด้านหลัง เพื่อให้ยอด Spent/Remaining ขยับตาม
+                                
+                                MessageBox.Show("แก้ไขรายการสำเร็จ!", "Success", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            } catch (Exception ex) { 
+                                MessageBox.Show("เกิดข้อผิดพลาด: " + ex.Message, "Database Error", MessageBoxButtons.OK, MessageBoxIcon.Error); 
+                            }
+                        }
+                    };
+
+                    editPopup.ShowDialog();
+                };
+                // --- [Logic: ลบบิล] ---
+                btnDelBill.Click += (sender, args) => {
+                    string role = currentLoggedInAdminName.ToLower().Trim();
+                    if (role != "main_admin" && role != "finance") {
+                        MessageBox.Show("Access Denied: สิทธิ์ไม่เพียงพอ", "ไม่อนุญาต", MessageBoxButtons.OK, MessageBoxIcon.Stop);
+                        return;
+                    }
+
+                    if (dgvH.SelectedRows.Count == 0) return;
+                    string expId = dgvH.SelectedRows[0].Cells[0].Value.ToString();
+
+                    if (MessageBox.Show($"ยืนยันการลบบิล ID: {expId}?", "ยืนยัน", MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes) {
+                        using (var conn = new MySqlConnection(connectionString)) {
+                            try {
+                                conn.Open();
+                                using (var cmd = new MySqlCommand("DELETE FROM event_expenses WHERE expense_id = @id", conn)) {
+                                    cmd.Parameters.AddWithValue("@id", expId);
+                                    cmd.ExecuteNonQuery();
+                                }
+                                LoadBills();
+                                LoadBudgetSummary(); // อัปเดตตารางสรุปงบด้านหลังทันที
+                            } catch (Exception ex) { MessageBox.Show(ex.Message); }
+                        }
+                    }
+                };
+
+                LoadBills();
+                historyPopup.ShowDialog();
+            };
         }
 
         private void LoadBudgetSummary()
@@ -419,6 +866,8 @@ namespace event_management_app
             pnlAdminAssignments.Controls.Clear();
             pnlAdminAssignments.AutoScroll = true;
 
+            string editingAssignmentId = "";
+
             pnlAdminAssignments.Controls.Add(new Label()
             {
                 Text = "Event Assignments",
@@ -449,6 +898,7 @@ namespace event_management_app
             dgvAssign.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Assigned", FillWeight = 16 });
             pnlAdminAssignments.Controls.Add(dgvAssign);
 
+
             Button btnDeleteAssign = new Button()
             {
                 Text = "🗑  Remove Assignment",
@@ -462,6 +912,20 @@ namespace event_management_app
             };
             btnDeleteAssign.FlatAppearance.BorderSize = 0;
             pnlAdminAssignments.Controls.Add(btnDeleteAssign);
+
+             Button btnEditAssign = new Button()
+            {
+                Text = "✏️ Edit Assignment",
+                Size = new Size(220, 40),
+                BackColor = Color.FromArgb(255, 193, 7), // สีเหลือง
+                ForeColor = Color.Black,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnEditAssign.FlatAppearance.BorderSize = 0;
+            pnlAdminAssignments.Controls.Add(btnEditAssign);
 
             // ฟอร์ม assign ใหม่
             Panel assignForm = new Panel()
@@ -539,7 +1003,8 @@ namespace event_management_app
                 ForeColor = textWhite,
                 FlatStyle = FlatStyle.Flat,
                 Font = new Font("Segoe UI", 12, FontStyle.Bold),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Padding = new Padding(0, 6, 0, 0) // 🌟 เพิ่มบรรทัดนี้: ดันข้อความลงมา 5 พิกเซล
             };
             btnAssign.FlatAppearance.BorderSize = 0;
             assignForm.Controls.Add(btnAssign);
@@ -552,17 +1017,16 @@ namespace event_management_app
                                                assignForm.Height - btnAssign.Height - 15);
 
                 btnDeleteAssign.Location = new Point(pnlAdminAssignments.Width - btnDeleteAssign.Width - 40, 50);
+                btnEditAssign.Location = new Point(btnDeleteAssign.Left - btnEditAssign.Width - 10, 50);
             };
 
-            btnAssign.Click += (s, e) => {
+           btnAssign.Click += (s, e) => {
                 if (cmbEvent.SelectedItem == null || cmbEmployee.SelectedItem == null)
                 {
-                    MessageBox.Show("กรุณาเลือก Event และ Employee", "แจ้งเตือน",
-                        MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    MessageBox.Show("กรุณาเลือก Event และ Employee", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
 
-                // แยก ID ออกจาก "1 — ชื่อ"
                 int eventId = int.Parse(cmbEvent.SelectedItem.ToString().Split('—')[0].Trim());
                 int employeeId = int.Parse(cmbEmployee.SelectedItem.ToString().Split('—')[0].Trim());
                 string role = txtTaskRole.Text.Trim();
@@ -572,28 +1036,52 @@ namespace event_management_app
                     try
                     {
                         conn.Open();
-                        // [เพิ่ม] เรียก Stored Procedure sp_assign_employee
-                        using (var cmd = new MySqlCommand("sp_assign_employee", conn))
+                        if (btnAssign.Text == "Assign") 
                         {
-                            cmd.CommandType = System.Data.CommandType.StoredProcedure;
-                            cmd.Parameters.AddWithValue("p_event_id", eventId);
-                            cmd.Parameters.AddWithValue("p_employee_id", employeeId);
-                            cmd.Parameters.AddWithValue("p_task_role", role);
-                            var outMsg = cmd.Parameters.Add("p_message", MySqlDbType.VarChar, 255);
-                            outMsg.Direction = System.Data.ParameterDirection.Output;
-                            cmd.ExecuteNonQuery();
-
-                            string msg = outMsg.Value?.ToString() ?? "";
-                            if (msg.StartsWith("SUCCESS"))
+                            // 🔵 โหมดเพิ่มใหม่: ยังคงใช้ Stored Procedure ของคุณเหมือนเดิม
+                            using (var cmd = new MySqlCommand("sp_assign_employee", conn))
                             {
-                                MessageBox.Show(msg, "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                                txtTaskRole.Clear();
-                                cmbEvent.SelectedIndex = -1;
-                                cmbEmployee.SelectedIndex = -1;
-                                LoadAssignmentsData();
+                                cmd.CommandType = System.Data.CommandType.StoredProcedure;
+                                cmd.Parameters.AddWithValue("p_event_id", eventId);
+                                cmd.Parameters.AddWithValue("p_employee_id", employeeId);
+                                cmd.Parameters.AddWithValue("p_task_role", role);
+                                var outMsg = cmd.Parameters.Add("p_message", MySqlDbType.VarChar, 255);
+                                outMsg.Direction = System.Data.ParameterDirection.Output;
+                                cmd.ExecuteNonQuery();
+
+                                string msg = outMsg.Value?.ToString() ?? "";
+                                if (msg.StartsWith("SUCCESS"))
+                                {
+                                    MessageBox.Show(msg, "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                                    txtTaskRole.Clear(); cmbEvent.SelectedIndex = -1; cmbEmployee.SelectedIndex = -1;
+                                    LoadAssignmentsData();
+                                }
+                                else
+                                {
+                                    MessageBox.Show(msg, "ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                                }
                             }
-                            else
-                                MessageBox.Show(msg, "ไม่สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                        } 
+                        else 
+                        {
+                            // 🟡 โหมดแก้ไข: อัปเดตข้อมูลเก่า
+                            string sql = "UPDATE event_assignments SET event_id=@ev, employee_id=@em, task_role=@role WHERE assignment_id=@id";
+                            using (var cmd = new MySqlCommand(sql, conn)) {
+                                cmd.Parameters.AddWithValue("@ev", eventId);
+                                cmd.Parameters.AddWithValue("@em", employeeId);
+                                cmd.Parameters.AddWithValue("@role", role);
+                                cmd.Parameters.AddWithValue("@id", editingAssignmentId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("อัปเดตการมอบหมายงานสำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                            // คืนร่างปุ่มกลับเป็นโหมด Assign สีฟ้า
+                            btnAssign.Text = "Assign";
+                            btnAssign.BackColor = accentBlue;
+                            btnAssign.ForeColor = textWhite;
+                            editingAssignmentId = "";
+                            txtTaskRole.Clear(); cmbEvent.SelectedIndex = -1; cmbEmployee.SelectedIndex = -1;
+                            LoadAssignmentsData();
                         }
                     }
                     catch (Exception ex) { MessageBox.Show("Error: " + ex.Message); }
@@ -637,6 +1125,42 @@ namespace event_management_app
                     }
                 }
             };
+
+            btnEditAssign.Click += (s, e) => {
+                string role = currentLoggedInAdminName.ToLower().Trim();
+                if (role != "main_admin" && role != "hr" && role != "project_manager") {
+                    MessageBox.Show("คุณไม่มีสิทธิ์แก้ไขการมอบหมายงานครับ", "Access Denied", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                if (dgvAssign.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาคลิกเลือกรายการที่ต้องการแก้ไขในตารางก่อนครับ", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // ดูดข้อมูลจาก DataGridView ของคุณ
+                editingAssignmentId = dgvAssign.SelectedRows[0].Cells[0].Value.ToString();
+                string currentEvent = dgvAssign.SelectedRows[0].Cells[1].Value.ToString();
+                string currentEmp = dgvAssign.SelectedRows[0].Cells[2].Value.ToString();
+                string currentRole = dgvAssign.SelectedRows[0].Cells[3].Value.ToString();
+
+                // เซตค่าให้ ComboBox (ค้นหาชื่อที่ตรงกัน)
+                foreach (var item in cmbEvent.Items) 
+                    if (item.ToString().Contains(currentEvent)) { cmbEvent.SelectedItem = item; break; }
+                
+                foreach (var item in cmbEmployee.Items) 
+                    if (item.ToString().Contains(currentEmp)) { cmbEmployee.SelectedItem = item; break; }
+
+                // เซตค่าให้ TextBox
+                txtTaskRole.Text = currentRole;
+
+                // เปลี่ยนร่างปุ่ม Assign เป็นอัปเดตสีเหลือง
+                btnAssign.Text = "Update Assignment";
+                btnAssign.BackColor = Color.FromArgb(255, 193, 7);
+                btnAssign.ForeColor = Color.Black;
+            };
+
+            
         }
 
         private void LoadAssignmentsData()
@@ -678,12 +1202,15 @@ namespace event_management_app
         private void LoadEventsData(string statusFilter = "All")
         {
             dgvPending.Columns.Clear();
-            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Event ID", FillWeight = 10 });
-            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Client Name", FillWeight = 20 });
-            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Event Name", FillWeight = 25 });
-            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Start Date", FillWeight = 15 });
-            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Budget", FillWeight = 15 });
-            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Status", FillWeight = 15 });
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Event ID", FillWeight = 8, SortMode = DataGridViewColumnSortMode.NotSortable });
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Client Name", FillWeight = 15, SortMode = DataGridViewColumnSortMode.NotSortable });
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Event Name", FillWeight = 20, SortMode = DataGridViewColumnSortMode.NotSortable });
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Start Date", FillWeight = 12, SortMode = DataGridViewColumnSortMode.NotSortable });
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Budget", FillWeight = 12, SortMode = DataGridViewColumnSortMode.NotSortable });
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Status", FillWeight = 10, SortMode = DataGridViewColumnSortMode.NotSortable });
+            // 🌟 เพิ่มคอลัมน์ Email และ Phone
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Email", FillWeight = 13, SortMode = DataGridViewColumnSortMode.NotSortable });
+            dgvPending.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Phone", FillWeight = 10, SortMode = DataGridViewColumnSortMode.NotSortable });
             dgvPending.Rows.Clear();
 
             using (var conn = new MySqlConnection(connectionString))
@@ -693,11 +1220,12 @@ namespace event_management_app
                     conn.Open();
                     // [แก้] ใช้ View v_active_events แทน query ตรงๆ
                     // ทำให้ WHERE is_deleted=0 ถูกจัดการใน View อัตโนมัติ
-                    string sql = @"SELECT event_id, company_name, event_name,
-                                          DATE_FORMAT(start_date,'%d/%m/%Y') AS s_date,
-                                          budget, status
-                                   FROM v_active_events";
-
+                    string sql = @"SELECT e.event_id, c.company_name, e.event_name,
+                                  DATE_FORMAT(e.start_date,'%d/%m/%Y') AS s_date,
+                                  e.budget, e.status, c.email, c.phone
+                                FROM events e
+                                JOIN clients c ON e.client_id = c.client_id
+                                WHERE e.is_deleted = 0";
                     if (statusFilter != "All") sql += " WHERE status = @status";
                     sql += " ORDER BY event_id DESC";
 
@@ -707,10 +1235,14 @@ namespace event_management_app
                         using (var reader = cmd.ExecuteReader())
                             while (reader.Read())
                                 dgvPending.Rows.Add(
-                                    reader["event_id"], reader["company_name"], reader["event_name"],
+                                    reader["event_id"], 
+                                    reader["company_name"], 
+                                    reader["event_name"],
                                     reader["s_date"],
                                     Convert.ToDecimal(reader["budget"]).ToString("N2"),
-                                    reader["status"]
+                                    reader["status"],
+                                    reader["email"],    // <--- ช่อง Email
+                                    reader["phone"]     // <--- ช่อง Phone
                                 );
                     }
                 }
@@ -1204,6 +1736,8 @@ namespace event_management_app
                 loginContainer.Location = new Point(
                     (pnlLogin.Width - loginContainer.Width) / 2,
                     (pnlLogin.Height - loginContainer.Height) / 2);
+
+                    
         }
 
         // ==========================================
@@ -1214,6 +1748,7 @@ namespace event_management_app
             // --- Staff ---
             pnlAdminStaff.Controls.Clear();
             pnlAdminStaff.AutoScroll = true;
+            string editingStaffId = "";
 
             pnlAdminStaff.Controls.Add(new Label()
             {
@@ -1247,6 +1782,20 @@ namespace event_management_app
             };
             btnDeleteStaff.FlatAppearance.BorderSize = 0;
             pnlAdminStaff.Controls.Add(btnDeleteStaff);
+
+            Button btnEditStaff = new Button()
+            {
+                Text = "✏️ Edit Selected Staff",
+                Size = new Size(220, 40),
+                BackColor = Color.FromArgb(255, 193, 7), // สีเหลืองทอง
+                ForeColor = Color.Black,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnEditStaff.FlatAppearance.BorderSize = 0;
+            pnlAdminStaff.Controls.Add(btnEditStaff);
 
             Panel addStaffPanel = new Panel()
             {
@@ -1299,35 +1848,78 @@ namespace event_management_app
                                                  addStaffPanel.Height - btnAddStaff.Height - 15);
 
                 btnDeleteStaff.Location = new Point(pnlAdminStaff.Width - btnDeleteStaff.Width - 40, 45);
+                btnEditStaff.Location = new Point(btnDeleteStaff.Left - btnEditStaff.Width - 10, 45);
+            };
+
+            btnEditStaff.Click += (s, e) => {
+
+                if (currentLoggedInAdminName != "main_admin" && currentLoggedInAdminName != "HR") {
+                    MessageBox.Show("Access Denied: สิทธิ์ของคุณไม่สามารถแก้ไขข้อมูลพนักงานได้", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+                if (dgvStaff.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาคลิกเลือกพนักงานที่ต้องการแก้ไขก่อน", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // ดูดข้อมูลจากตารางลงกล่อง
+                editingStaffId = dgvStaff.SelectedRows[0].Cells[0].Value.ToString();
+                txtFName.Text = dgvStaff.SelectedRows[0].Cells[1].Value.ToString();
+                txtLName.Text = dgvStaff.SelectedRows[0].Cells[2].Value.ToString();
+                cmbDept.SelectedItem = dgvStaff.SelectedRows[0].Cells[3].Value.ToString();
+                txtRole.Text = dgvStaff.SelectedRows[0].Cells[4].Value.ToString();
+
+                // 🌟 แปลงร่างปุ่ม Save ให้กลายเป็นปุ่ม Update
+                btnAddStaff.Text = "Update Staff";
+                btnAddStaff.BackColor = Color.FromArgb(255, 193, 7); // เปลี่ยนสีปุ่มเป็นสีเหลือง
+                btnAddStaff.ForeColor = Color.Black;
             };
 
             btnAddStaff.Click += (s, e) => {
-                if (string.IsNullOrWhiteSpace(txtFName.Text) || string.IsNullOrWhiteSpace(txtLName.Text))
-                {
+                if (string.IsNullOrWhiteSpace(txtFName.Text) || string.IsNullOrWhiteSpace(txtLName.Text)) {
                     MessageBox.Show("กรุณากรอกชื่อ-นามสกุล", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                using (var conn = new MySqlConnection(connectionString))
-                {
-                    try
-                    {
+
+                using (var conn = new MySqlConnection(connectionString)) {
+                    try {
                         conn.Open();
-                        using (var cmd = new MySqlCommand(
-                            "INSERT INTO employees (first_name, last_name, department, role) " +
-                            "VALUES (@f, @l, @d, @r)", conn))
-                        {
-                            cmd.Parameters.AddWithValue("@f", txtFName.Text);
-                            cmd.Parameters.AddWithValue("@l", txtLName.Text);
-                            cmd.Parameters.AddWithValue("@d", cmbDept.SelectedItem?.ToString());
-                            cmd.Parameters.AddWithValue("@r", txtRole.Text);
-                            cmd.ExecuteNonQuery();
+                        if (btnAddStaff.Text == "Save Staff") {
+                            // 🟢 โหมด: เพิ่มคนใหม่ (INSERT)
+                            using (var cmd = new MySqlCommand("INSERT INTO employees (first_name, last_name, department, role) VALUES (@f, @l, @d, @r)", conn)) {
+                                cmd.Parameters.AddWithValue("@f", txtFName.Text);
+                                cmd.Parameters.AddWithValue("@l", txtLName.Text);
+                                cmd.Parameters.AddWithValue("@d", cmbDept.SelectedItem?.ToString());
+                                cmd.Parameters.AddWithValue("@r", txtRole.Text);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("เพิ่มพนักงานสำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        } 
+                        else {
+                            // 🟡 โหมด: แก้ไขข้อมูล (UPDATE)
+                            using (var cmd = new MySqlCommand("UPDATE employees SET first_name=@f, last_name=@l, department=@d, role=@r WHERE employee_id=@id", conn)) {
+                                cmd.Parameters.AddWithValue("@f", txtFName.Text);
+                                cmd.Parameters.AddWithValue("@l", txtLName.Text);
+                                cmd.Parameters.AddWithValue("@d", cmbDept.SelectedItem?.ToString());
+                                cmd.Parameters.AddWithValue("@r", txtRole.Text);
+                                cmd.Parameters.AddWithValue("@id", editingStaffId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("อัปเดตข้อมูลพนักงานสำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                            // 🌟 คืนร่างปุ่มกลับไปเป็นโหมด Save สีฟ้าเหมือนเดิม
+                            btnAddStaff.Text = "Save Staff";
+                            btnAddStaff.BackColor = accentBlue;
+                            btnAddStaff.ForeColor = textWhite;
+                            editingStaffId = ""; // ล้างค่า ID
                         }
-                        MessageBox.Show("เพิ่มพนักงานสำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                        // เคลียร์กล่องข้อความและโหลดตารางใหม่
                         txtFName.Clear(); txtLName.Clear(); cmbDept.SelectedIndex = -1; txtRole.Clear();
                         LoadStaffData(dgvStaff);
                     }
-                    catch (Exception ex)
-                    {
+                    catch (Exception ex) {
                         MessageBox.Show("Error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 }
@@ -1370,9 +1962,13 @@ namespace event_management_app
                 }
             };
 
+            
+
             // --- Vendors ---
             pnlAdminVendors.Controls.Clear();
             pnlAdminVendors.AutoScroll = true;
+
+            string editingVendorId = "";
 
             pnlAdminVendors.Controls.Add(new Label()
             {
@@ -1405,6 +2001,20 @@ namespace event_management_app
             };
             btnDeleteVendor.FlatAppearance.BorderSize = 0;
             pnlAdminVendors.Controls.Add(btnDeleteVendor);
+
+            Button btnEditVendor = new Button()
+            {
+                Text = "✏️ Edit Selected Vendor",
+                Size = new Size(220, 40),
+                BackColor = Color.FromArgb(255, 193, 7), // สีเหลืองทอง
+                ForeColor = Color.Black,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnEditVendor.FlatAppearance.BorderSize = 0;
+            pnlAdminVendors.Controls.Add(btnEditVendor);
 
             Panel addVendorPanel = new Panel()
             {
@@ -1456,33 +2066,77 @@ namespace event_management_app
                 btnAddVendor.Location = new Point(addVendorPanel.Width - btnAddVendor.Width - 20,
                                                   addVendorPanel.Height - btnAddVendor.Height - 15);
                 btnDeleteVendor.Location = new Point(pnlAdminVendors.Width - btnDeleteVendor.Width - 40, 45);
+
+                btnEditVendor.Location = new Point(btnDeleteVendor.Left - btnEditVendor.Width - 10, 45);
+            };
+
+            btnEditVendor.Click += (s, e) => {
+                // 🌟 ดักสิทธิ์: อนุญาตแค่ main_admin หรือ HR เท่านั้น
+                if (currentLoggedInAdminName != "main_admin" && currentLoggedInAdminName != "HR") {
+                    MessageBox.Show("Access Denied: สิทธิ์ของคุณไม่สามารถแก้ไขข้อมูลคู่ค้าได้", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                if (dgvVendors.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาคลิกเลือก Vendor ที่ต้องการแก้ไขก่อน", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // ดูดข้อมูลจากตารางลงกล่อง
+                editingVendorId = dgvVendors.SelectedRows[0].Cells[0].Value.ToString();
+                txtVName.Text = dgvVendors.SelectedRows[0].Cells[1].Value.ToString();
+                cmbVType.SelectedItem = dgvVendors.SelectedRows[0].Cells[2].Value.ToString();
+                txtVContact.Text = dgvVendors.SelectedRows[0].Cells[3].Value.ToString();
+
+                // 🌟 แปลงร่างปุ่ม Save ให้กลายเป็นปุ่ม Update
+                btnAddVendor.Text = "Update Vendor";
+                btnAddVendor.BackColor = Color.FromArgb(255, 193, 7); // เปลี่ยนสีปุ่มเป็นสีเหลือง
+                btnAddVendor.ForeColor = Color.Black;
             };
 
             btnAddVendor.Click += (s, e) => {
-                if (string.IsNullOrWhiteSpace(txtVName.Text))
-                {
+                if (string.IsNullOrWhiteSpace(txtVName.Text)) {
                     MessageBox.Show("กรุณากรอกชื่อ Vendor", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                     return;
                 }
-                using (var conn = new MySqlConnection(connectionString))
-                {
-                    try
-                    {
+
+                using (var conn = new MySqlConnection(connectionString)) {
+                    try {
                         conn.Open();
-                        using (var cmd = new MySqlCommand(
-                            "INSERT INTO vendors (vendor_name, service_type, contact_info) VALUES (@n, @s, @c)", conn))
-                        {
-                            cmd.Parameters.AddWithValue("@n", txtVName.Text);
-                            cmd.Parameters.AddWithValue("@s", cmbVType.SelectedItem?.ToString());
-                            cmd.Parameters.AddWithValue("@c", txtVContact.Text);
-                            cmd.ExecuteNonQuery();
+                        if (btnAddVendor.Text == "Save Vendor") {
+                            // 🟢 โหมด: เพิ่ม Vendor ใหม่ (INSERT)
+                            using (var cmd = new MySqlCommand("INSERT INTO vendors (vendor_name, service_type, contact_info) VALUES (@n, @s, @c)", conn)) {
+                                cmd.Parameters.AddWithValue("@n", txtVName.Text);
+                                cmd.Parameters.AddWithValue("@s", cmbVType.SelectedItem?.ToString());
+                                cmd.Parameters.AddWithValue("@c", txtVContact.Text);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("เพิ่ม Vendor สำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                        } 
+                        else {
+                            // 🟡 โหมด: แก้ไขข้อมูล (UPDATE)
+                            using (var cmd = new MySqlCommand("UPDATE vendors SET vendor_name=@n, service_type=@s, contact_info=@c WHERE vendor_id=@id", conn)) {
+                                cmd.Parameters.AddWithValue("@n", txtVName.Text);
+                                cmd.Parameters.AddWithValue("@s", cmbVType.SelectedItem?.ToString());
+                                cmd.Parameters.AddWithValue("@c", txtVContact.Text);
+                                cmd.Parameters.AddWithValue("@id", editingVendorId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("อัปเดตข้อมูล Vendor สำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                            // 🌟 คืนร่างปุ่มกลับไปเป็นโหมด Save สีฟ้าเหมือนเดิม
+                            btnAddVendor.Text = "Save Vendor";
+                            btnAddVendor.BackColor = accentBlue;
+                            btnAddVendor.ForeColor = textWhite;
+                            editingVendorId = ""; // ล้างค่า ID
                         }
-                        MessageBox.Show("เพิ่ม Vendor สำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                        // เคลียร์กล่องข้อความและโหลดตารางใหม่
                         txtVName.Clear(); cmbVType.SelectedIndex = -1; txtVContact.Clear();
                         LoadVendorsData(dgvVendors);
                     }
-                    catch (Exception ex)
-                    {
+                    catch (Exception ex) {
                         MessageBox.Show("Error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     }
                 }
@@ -1799,6 +2453,18 @@ namespace event_management_app
                 }
             };
 
+            // 🌟 ทริคส่งท้าย: ซ่อนปุ่มและช่องกรอก ถ้าไม่ใช่ Main Admin (AD001) เข้ามาดู
+            pnlAdminSettings.VisibleChanged += (sender, args) => {
+                if (pnlAdminSettings.Visible) {
+                    bool isMainAdmin = (currentLoggedInAdminId == "AD001");
+                    
+                    btnDeleteAdmin.Visible = isMainAdmin; // ซ่อนปุ่มลบ
+                    addAdminPanel.Visible = isMainAdmin;  // ซ่อนแผงเพิ่ม Admin ด้านล่างทั้งแผง!
+                    
+                    LoadAdminsData(); // โหลดข้อมูลตารางใหม่ทุกครั้งที่เปิดหน้านี้
+                }
+            };
+
             LoadAdminsData();
         }
 
@@ -1808,6 +2474,12 @@ namespace event_management_app
         // ==========================================
         private void UpdateEventStatusViaSP(string newStatus, string currentFilter = "All")
         {
+
+            if (currentLoggedInAdminName == "HR") {
+                MessageBox.Show("Access Denied: ฝ่ายบุคคล (HR) ไม่มีสิทธิ์อัปเดตสถานะโปรเจกต์", 
+                    "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return;
+            }
             if (dgvPending.SelectedRows.Count == 0)
             {
                 MessageBox.Show("กรุณาคลิกเลือกรายการก่อน", "แจ้งเตือน",
