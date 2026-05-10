@@ -358,7 +358,7 @@ namespace event_management_app
             btnRefreshBudget.Click += (s, e) => LoadBudgetSummary();
 
             pnlAdminBudget.Resize += (s, e) => {
-                btnRefreshBudget.Location = new Point(pnlAdminBudget.Width - 190, 68);
+                btnRefreshBudget.Location = new Point(pnlAdminBudget.Width - 190, 55);
                 dgvBudget.Width = pnlAdminBudget.Width - 80;
                 dgvBudget.Height = pnlAdminBudget.Height - 150;
             };
@@ -551,7 +551,7 @@ namespace event_management_app
                 btnAssign.Location = new Point(assignForm.Width - btnAssign.Width - 20,
                                                assignForm.Height - btnAssign.Height - 15);
 
-                btnDeleteAssign.Location = new Point(pnlAdminAssignments.Width - btnDeleteAssign.Width - 40, 45);
+                btnDeleteAssign.Location = new Point(pnlAdminAssignments.Width - btnDeleteAssign.Width - 40, 50);
             };
 
             btnAssign.Click += (s, e) => {
