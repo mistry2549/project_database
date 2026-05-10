@@ -48,6 +48,8 @@ namespace event_management_app
 
         // เก็บ ID ของแอดมินที่กำลังใช้งานระบบอยู่ตอนนี้
         string currentLoggedInAdminId = "";
+        
+        string currentLoggedInAdminName = ""; // 🌟 เพิ่มตัวแปรนี้ไว้จำว่าใครล็อกอิน
 
         // ⚠️ แก้รหัสผ่าน Database ให้ตรงกับเครื่องคุณ
         string connectionString = "server=localhost;user=root;database=event_management;port=3306;password=;";
@@ -447,6 +449,20 @@ namespace event_management_app
             dgvAssign.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Assigned", FillWeight = 16 });
             pnlAdminAssignments.Controls.Add(dgvAssign);
 
+            Button btnDeleteAssign = new Button()
+            {
+                Text = "🗑  Remove Assignment",
+                Size = new Size(220, 40),
+                BackColor = dangerRed,
+                ForeColor = textWhite,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnDeleteAssign.FlatAppearance.BorderSize = 0;
+            pnlAdminAssignments.Controls.Add(btnDeleteAssign);
+
             // ฟอร์ม assign ใหม่
             Panel assignForm = new Panel()
             {
@@ -534,6 +550,8 @@ namespace event_management_app
                 tlp.Width = assignForm.Width - 20;
                 btnAssign.Location = new Point(assignForm.Width - btnAssign.Width - 20,
                                                assignForm.Height - btnAssign.Height - 15);
+
+                btnDeleteAssign.Location = new Point(pnlAdminAssignments.Width - btnDeleteAssign.Width - 40, 45);
             };
 
             btnAssign.Click += (s, e) => {
@@ -579,6 +597,44 @@ namespace event_management_app
                         }
                     }
                     catch (Exception ex) { MessageBox.Show("Error: " + ex.Message); }
+                }
+            };
+
+            btnDeleteAssign.Click += (s, e) => {
+                if (dgvAssign.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาคลิกเลือกรายการที่ต้องการถอดออกก่อน", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // 🌟 ดักสิทธิ์: ให้เฉพาะ main_admin หรือ project_manager ทำได้!
+                if (currentLoggedInAdminName != "main_admin" && currentLoggedInAdminName != "project_manager") {
+                    MessageBox.Show("Access Denied: เฉพาะ Project Manager หรือ Main Admin ที่สามารถถอดคนออกจากงานได้", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                string targetId = dgvAssign.SelectedRows[0].Cells[0].Value.ToString();
+                string eventName = dgvAssign.SelectedRows[0].Cells[1].Value.ToString();
+                string empName = dgvAssign.SelectedRows[0].Cells[2].Value.ToString();
+
+                var confirm = MessageBox.Show($"ยืนยันการถอดพนักงานออกจากงาน:\n\nพนักงาน: {empName}\nงาน: {eventName}", 
+                                            "ยืนยันการถอด", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+                if (confirm == DialogResult.Yes) {
+                    using (var conn = new MySqlConnection(connectionString)) {
+                        try {
+                            conn.Open();
+                            // ลบความสัมพันธ์ออกจากตาราง event_assignments
+                            using (var cmd = new MySqlCommand("DELETE FROM event_assignments WHERE assignment_id = @id", conn)) {
+                                cmd.Parameters.AddWithValue("@id", targetId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("ถอดพนักงานออกจากงานสำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            LoadAssignmentsData(); // โหลดตารางใหม่
+                        } catch (Exception ex) {
+                            MessageBox.Show("Error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }
+                    }
                 }
             };
         }
@@ -1108,6 +1164,7 @@ namespace event_management_app
                                     {
                                         // บรรทัดที่ 1109 ในรูปของคุณ แก้เป็น:
                                         currentLoggedInAdminId = reader["admin_id"].ToString().Trim().ToUpper();
+                                        currentLoggedInAdminName = adminName;
                                         lblAdminHeaderTitle.Text = $"Admin Workspace | Welcome, {adminName}";
                                         LoadEventsData();
                                         LoadAdminsData();
@@ -1176,6 +1233,20 @@ namespace event_management_app
             dgvStaff.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Department", FillWeight = 20 });
             dgvStaff.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Role", FillWeight = 20 });
             pnlAdminStaff.Controls.Add(dgvStaff);
+            
+            Button btnDeleteStaff = new Button()
+            {
+                Text = "🗑  Delete Selected Staff",
+                Size = new Size(220, 40),
+                BackColor = dangerRed,
+                ForeColor = textWhite,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnDeleteStaff.FlatAppearance.BorderSize = 0;
+            pnlAdminStaff.Controls.Add(btnDeleteStaff);
 
             Panel addStaffPanel = new Panel()
             {
@@ -1226,6 +1297,8 @@ namespace event_management_app
                 addStaffPanel.Width = pnlAdminStaff.Width - 80;
                 btnAddStaff.Location = new Point(addStaffPanel.Width - btnAddStaff.Width - 20,
                                                  addStaffPanel.Height - btnAddStaff.Height - 15);
+
+                btnDeleteStaff.Location = new Point(pnlAdminStaff.Width - btnDeleteStaff.Width - 40, 45);
             };
 
             btnAddStaff.Click += (s, e) => {
@@ -1260,6 +1333,43 @@ namespace event_management_app
                 }
             };
 
+            btnDeleteStaff.Click += (s, e) => {
+                if (dgvStaff.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาคลิกเลือกพนักงานที่ต้องการลบก่อน", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // 🌟 ดักสิทธิ์: อนุญาตแค่ main_admin หรือ HR เท่านั้น
+                if (currentLoggedInAdminName != "main_admin" && currentLoggedInAdminName != "HR") {
+                    MessageBox.Show("Access Denied: สิทธิ์ของคุณไม่สามารถลบข้อมูลพนักงานได้", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                string targetId = dgvStaff.SelectedRows[0].Cells[0].Value.ToString();
+                string targetName = dgvStaff.SelectedRows[0].Cells[1].Value.ToString() + " " + dgvStaff.SelectedRows[0].Cells[2].Value.ToString();
+
+                var confirm = MessageBox.Show($"ยืนยันการลบพนักงาน:\nรหัส: {targetId}\nชื่อ: {targetName}\n\n(ข้อมูลจะถูกซ่อนออกจากระบบ)", 
+                                            "ยืนยันการลบ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+                if (confirm == DialogResult.Yes) {
+                    using (var conn = new MySqlConnection(connectionString)) {
+                        try {
+                            conn.Open();
+                            // 🌟 ใช้ UPDATE is_deleted = 1 แทน DELETE
+                            using (var cmd = new MySqlCommand("UPDATE employees SET is_deleted = 1 WHERE employee_id = @id", conn)) {
+                                cmd.Parameters.AddWithValue("@id", targetId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("ลบพนักงานออกจากระบบสำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            LoadStaffData(dgvStaff); // โหลดตารางใหม่ (คนที่โดนลบจะหายไป)
+                        } catch (Exception ex) {
+                            MessageBox.Show("Error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }
+                    }
+                }
+            };
+
             // --- Vendors ---
             pnlAdminVendors.Controls.Clear();
             pnlAdminVendors.AutoScroll = true;
@@ -1281,6 +1391,20 @@ namespace event_management_app
             dgvVendors.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Service Type", FillWeight = 30 });
             dgvVendors.Columns.Add(new DataGridViewTextBoxColumn() { HeaderText = "Contact Info", FillWeight = 30 });
             pnlAdminVendors.Controls.Add(dgvVendors);
+
+            Button btnDeleteVendor = new Button()
+            {
+                Text = "🗑  Delete Selected Vendor",
+                Size = new Size(220, 40),
+                BackColor = dangerRed,
+                ForeColor = textWhite,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 11, FontStyle.Bold),
+                Cursor = Cursors.Hand,
+                Anchor = AnchorStyles.Top | AnchorStyles.Right
+            };
+            btnDeleteVendor.FlatAppearance.BorderSize = 0;
+            pnlAdminVendors.Controls.Add(btnDeleteVendor);
 
             Panel addVendorPanel = new Panel()
             {
@@ -1331,6 +1455,7 @@ namespace event_management_app
                 addVendorPanel.Width = pnlAdminVendors.Width - 80;
                 btnAddVendor.Location = new Point(addVendorPanel.Width - btnAddVendor.Width - 20,
                                                   addVendorPanel.Height - btnAddVendor.Height - 15);
+                btnDeleteVendor.Location = new Point(pnlAdminVendors.Width - btnDeleteVendor.Width - 40, 45);
             };
 
             btnAddVendor.Click += (s, e) => {
@@ -1365,6 +1490,45 @@ namespace event_management_app
 
             LoadStaffData(dgvStaff);
             LoadVendorsData(dgvVendors);
+
+            btnDeleteVendor.Click += (s, e) => {
+                if (dgvVendors.SelectedRows.Count == 0) {
+                    MessageBox.Show("กรุณาคลิกเลือก Vendor ที่ต้องการลบก่อน", "แจ้งเตือน", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+
+                // 🌟 ดักสิทธิ์: อนุญาตแค่ main_admin หรือ HR เท่านั้น เหมือนเดิมเป๊ะ
+                if (currentLoggedInAdminName != "main_admin" && currentLoggedInAdminName != "HR") {
+                    MessageBox.Show("Access Denied: สิทธิ์ของคุณไม่สามารถลบข้อมูลคู่ค้าได้", 
+                        "ปฏิเสธการเข้าถึง", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    return;
+                }
+
+                string targetId = dgvVendors.SelectedRows[0].Cells[0].Value.ToString();
+                string targetName = dgvVendors.SelectedRows[0].Cells[1].Value.ToString();
+
+                var confirm = MessageBox.Show($"ยืนยันการลบ Vendor:\nรหัส: {targetId}\nชื่อ: {targetName}\n\n(ข้อมูลจะถูกซ่อนออกจากระบบ)", 
+                                            "ยืนยันการลบ", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+
+                if (confirm == DialogResult.Yes) {
+                    using (var conn = new MySqlConnection(connectionString)) {
+                        try {
+                            conn.Open();
+                            // 🌟 เปลี่ยนตารางเป็น vendors
+                            using (var cmd = new MySqlCommand("UPDATE vendors SET is_deleted = 1 WHERE vendor_id = @id", conn)) {
+                                cmd.Parameters.AddWithValue("@id", targetId);
+                                cmd.ExecuteNonQuery();
+                            }
+                            MessageBox.Show("ลบ Vendor ออกจากระบบสำเร็จ!", "สำเร็จ", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                            LoadVendorsData(dgvVendors); // โหลดตาราง Vendors ใหม่
+                        } catch (Exception ex) {
+                            MessageBox.Show("Error: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                        }
+                    }
+                }
+            };
+
+            
         }
 
         // ==========================================
